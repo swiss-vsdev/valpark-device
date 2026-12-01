@@ -28,9 +28,13 @@ bring_up() {
 
     # Le WiFi garde sa route mais avec une métrique plus élevée : la 4G gagne.
     wifi_gw=$(ip route 2>/dev/null | awk '$1 == "default" && $4 == "wlan0" {print $3; exit}')
+    if [ -z "$wifi_gw" ]; then
+        wifi_ip=$(ip -4 -o addr show dev wlan0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)
+        [ -n "$wifi_ip" ] && wifi_gw=$(echo "$wifi_ip" | awk -F. '{print $1 "." $2 "." $3 ".1"}')
+    fi
     if [ -n "$wifi_gw" ]; then
         ip route del default via "$wifi_gw" dev wlan0 2>/dev/null || true
-        ip route add default via "$wifi_gw" dev wlan0 metric 200 2>/dev/null || true
+        ip route replace default via "$wifi_gw" dev wlan0 metric 200 2>/dev/null || true
     fi
 }
 
