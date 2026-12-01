@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
-"""Probe GNSS, MPU-6050 et accès Internet du boîtier.
+"""Probe GNSS, MPU-6050 et accès Internet (avec speedtest), en boucle.
 
- Usage: sudo -u valpark PYTHONPATH=/opt/valpark .venv/bin/python probe.py
+ Sur le Pi : sudo -u valpark PYTHONPATH=/opt/valpark .venv/bin/python probe.py
+ Une fois : ajouter --once. Intervalle : --interval 30 (défaut 15 s).
 """
 from __future__ import annotations
 
+import argparse
 import os
 import shutil
 import subprocess
 import sys
 import time
+
+
+def run_curl(arguments: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["curl", "-s", "-o", "/dev/null"] + arguments, capture_output=True, text=True)
 
 
 def probe_gnss() -> tuple[bool, str]:
@@ -38,23 +44,44 @@ def probe_mpu() -> tuple[bool, str]:
 def probe_internet() -> tuple[bool, str]:
     if shutil.which("curl") is None:
         return False, "curl absent"
+
     checks = [("défaut", None)]
     for name, link in (("4G", "usb0"), ("WiFi", "wlan0")):
         if os.path.exists("/sys/class/net/" + link):
             checks.append((name, link))
 
     messages = []
-    ok = True
+    default_ok = True
     for name, link in checks:
-        command = ["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "8"]
+        args = ["-w", "%{http_code}", "--max-time", "8"]
         if link:
-            command.extend(("--interface", link))
-        command.append("https://example.com")
-        result = subprocess.run(command, capture_output=True, text=True)
+            args.extend(("--interface", link))
+        result = run_curl(args + ["https://example.com"])
         good = result.returncode == 0 and result.stdout.strip() == "200"
-        ok = ok and good
+        if link is None:
+            default_ok = good
         messages.append(f"{name}={'OK' if good else 'FAIL'}")
-    return ok, " ".join(messages)
+
+    # Speedtest : 5 Mo depuis Cloudflare, sans dépendance supplémentaire.
+    speed = run_curl(
+        [
+            "-w",
+            "%{speed_download}",
+            "--max-time",
+            "20",
+            "https://speed.cloudflare.com/__down?bytes=5000000",
+        ]
+    )
+    if speed.returncode == 0 and speed.stdout.strip():
+        try:
+            mbps = float(speed.stdout.strip()) / 125_000
+            messages.append(f"download={mbps:.1f} Mbps")
+        except ValueError:
+            messages.append("download=?")
+    else:
+        messages.append("download=FAIL")
+
+    return default_ok, " ".join(messages)
 
 
 def safe(function) -> tuple[bool, str]:
@@ -64,18 +91,35 @@ def safe(function) -> tuple[bool, str]:
         return False, f"{type(exc).__name__}: {exc}"
 
 
-def main() -> int:
+def check_once() -> int:
     results = [
         ("GNSS", *safe(probe_gnss)),
         ("MPU-6050", *safe(probe_mpu)),
         ("Internet", *safe(probe_internet)),
     ]
     for name, ok, detail in results:
-        print(f"{name:10} {'OK  ' if ok else 'WARN'} {detail}")
+        print(f"{name:10} {'OK  ' if ok else 'WARN'} {detail}", flush=True)
 
     # Pas de fix GNSS en intérieur : avertissement, pas une panne matérielle.
-    fatal = [name for name, ok, _ in results if not ok and name != "GNSS"]
-    return 1 if fatal else 0
+    return 1 if any(not ok and name != "GNSS" for name, ok, _ in results) else 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--once", action="store_true", help="un seul passage puis sortie")
+    parser.add_argument("--interval", type=int, default=15, help="secondes entre deux passages")
+    args = parser.parse_args()
+
+    try:
+        while True:
+            print(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} ---", flush=True)
+            status = check_once()
+            if args.once:
+                return status
+            time.sleep(args.interval)
+    except KeyboardInterrupt:
+        print("arrêt", flush=True)
+        return 0
 
 
 if __name__ == "__main__":
