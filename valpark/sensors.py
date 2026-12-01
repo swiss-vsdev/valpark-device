@@ -1,8 +1,10 @@
 """Lectures GNSS (SIM7600 via AT) et accéléromètre (MPU-6050 via I²C)."""
 from __future__ import annotations
 
+import glob
 import logging
 import math
+import os
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -114,14 +116,39 @@ class NoGnss:
         return None
 
 
+def find_at_port(preferred: str) -> str | None:
+    """Le modem change de numéro de port (ttyUSB2 → 3/4…) après changement de mode USB."""
+    candidates = [preferred] if preferred and os.path.exists(preferred) else []
+    for pattern in ("/dev/ttyUSB*", "/dev/ttyACM*"):
+        candidates.extend(p for p in sorted(glob.glob(pattern)) if p not in candidates)
+    for port in candidates:
+        try:
+            import serial
+
+            with serial.Serial(port, 115200, timeout=1) as ser:
+                ser.write(b"AT\r\n")
+                time.sleep(0.3)
+                answer = ser.read(ser.in_waiting or 512).decode(errors="replace")
+            if "OK" in answer:
+                return port
+        except Exception:
+            continue
+    return None
+
+
 def make_sensors(cfg: Config):
     if cfg.sensors_mocked:
         return MockGnss(), MockAccel()
-    try:
-        gnss = Gnss(cfg.gnss_port)
-    except Exception as exc:
-        log.warning("GNSS indisponible (%s) : événements sans position", exc)
+    port = find_at_port(cfg.gnss_port)
+    if port is None:
+        log.warning("GNSS indisponible : aucun port AT ne répond")
         gnss = NoGnss()
+    else:
+        try:
+            gnss = Gnss(port)
+        except Exception as exc:
+            log.warning("GNSS indisponible (%s) : événements sans position", exc)
+            gnss = NoGnss()
     try:
         accel = Accel(cfg.i2c_bus, cfg.mpu_address)
     except Exception as exc:
