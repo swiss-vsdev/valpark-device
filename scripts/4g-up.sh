@@ -19,6 +19,13 @@ bring_up() {
     ip link set usb0 up 2>/dev/null || true
     dhclient -v usb0 >/dev/null 2>&1 || true
 
+    # Le DHCP du modem donne une IP mais pas toujours de route par défaut.
+    usb_ip=$(ip -4 -o addr show dev usb0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)
+    if [ -n "$usb_ip" ]; then
+        usb_gw=$(echo "$usb_ip" | awk -F. '{print $1 "." $2 "." $3 ".1"}')
+        ip route replace default via "$usb_gw" dev usb0 metric 0 2>/dev/null || true
+    fi
+
     # Le WiFi garde sa route mais avec une métrique plus élevée : la 4G gagne.
     wifi_gw=$(ip route 2>/dev/null | awk '$1 == "default" && $4 == "wlan0" {print $3; exit}')
     if [ -n "$wifi_gw" ]; then
