@@ -14,8 +14,13 @@ import sys
 import time
 
 
-def run_curl(arguments: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["curl", "-s", "-o", "/dev/null"] + arguments, capture_output=True, text=True)
+def run_curl(arguments: list[str], data: str | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["curl", "-s", "-o", "/dev/null"] + arguments,
+        input=data,
+        capture_output=True,
+        text=True,
+    )
 
 
 def probe_gnss() -> tuple[bool, str]:
@@ -62,24 +67,37 @@ def probe_internet() -> tuple[bool, str]:
             default_ok = good
         messages.append(f"{name}={'OK' if good else 'FAIL'}")
 
-    # Speedtest : 5 Mo depuis Cloudflare, sans dépendance supplémentaire.
-    speed = run_curl(
-        [
-            "-w",
-            "%{speed_download}",
-            "--max-time",
-            "20",
-            "https://speed.cloudflare.com/__down?bytes=5000000",
+    # Speedtest 4G uniquement : 50 Ko suffisent à ~0,4 Mbps, sans dépendance.
+    if os.path.exists("/sys/class/net/usb0"):
+        tests = [
+            (
+                "4G_down",
+                ["-w", "%{speed_download} %{http_code}", "--max-time", "10",
+                 "--interface", "usb0", "https://speed.cloudflare.com/__down?bytes=50000"],
+                None,
+            ),
+            (
+                "4G_up",
+                ["-w", "%{speed_upload} %{http_code}", "--max-time", "10",
+                 "--interface", "usb0", "-X", "POST",
+                 "-H", "Content-Type: application/octet-stream", "--data-binary", "@-",
+                 "https://speed.cloudflare.com/__up"],
+                "0" * 50000,
+            ),
         ]
-    )
-    if speed.returncode == 0 and speed.stdout.strip():
-        try:
-            mbps = float(speed.stdout.strip()) / 125_000
-            messages.append(f"download={mbps:.1f} Mbps")
-        except ValueError:
-            messages.append("download=?")
+        for label, arguments, data in tests:
+            result = run_curl(arguments, data)
+            parts = result.stdout.strip().split()
+            if result.returncode == 0 and len(parts) == 2 and parts[1] == "200":
+                try:
+                    mbps = float(parts[0]) / 125_000
+                    messages.append(f"{label}={mbps:.2f} Mbps")
+                except ValueError:
+                    messages.append(f"{label}=?")
+            else:
+                messages.append(f"{label}=FAIL")
     else:
-        messages.append("download=FAIL")
+        messages.append("4G_down=no-usb0 4G_up=no-usb0")
 
     return default_ok, " ".join(messages)
 
