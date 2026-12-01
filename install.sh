@@ -54,10 +54,12 @@ fi
 sudo chown -R valpark:valpark "$DATA_DIR"
 sudo chgrp valpark "$CONF_DIR"
 
-echo "=== service systemd ==="
+echo "=== services systemd ==="
 sudo cp "$APP_DIR/valpark.service" /etc/systemd/system/valpark.service
+sudo cp "$APP_DIR/valpark-4g.service" /etc/systemd/system/valpark-4g.service
+sudo chmod +x "$APP_DIR/scripts/4g-up.sh"
 sudo systemctl daemon-reload
-sudo systemctl enable valpark
+sudo systemctl enable valpark valpark-4g
 
 echo
 echo "Installation terminée. Avant de démarrer :"

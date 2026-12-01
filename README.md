@@ -57,6 +57,15 @@ sudo systemctl start valpark
 
 Le serveur ne stocke que le hash du jeton : perdu, il faut en générer un nouveau.
 
+## 4G (après insertion de la SIM)
+
+Le modem doit être en mode **RNDIS** (PID `9011`) : `AT+CUSBPIDSWITCH=9011,1,1` depuis
+un port AT. Le service `valpark-4g.service` (installé et activé par `install.sh`) attend
+`usb0`, configure l'APN `internet`, ouvre la session data via `dhclient`, puis rend la 4G
+route par défaut ; la route WiFi reste en métrique 200 comme repli. Un contrôle
+`curl --interface usb0 https://example.com` toutes les 30 s repasse sur le WiFi si la
+liaison 4G tombe.
+
 ## Configuration
 
 `/etc/valpark/config.toml`, copié depuis `config.example.toml`. Points clés :

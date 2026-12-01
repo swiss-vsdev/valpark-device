@@ -1,0 +1,13 @@
+[Unit]
+Description=ValPark 4G primary link (RNDIS) with WiFi fallback
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/valpark/scripts/4g-up.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

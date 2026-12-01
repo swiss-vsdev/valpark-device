@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# 4G prioritaire, WiFi en repli. Lancé par valpark-4g.service au boot.
+set -u
+
+export PYTHONPATH=/opt/valpark
+VENV=/opt/valpark/.venv/bin/python
+
+wait_for_usb() {
+    for _ in $(seq 1 60); do
+        ip link show usb0 >/dev/null 2>&1 && return 0
+        sleep 2
+    done
+    return 1
+}
+
+bring_up() {
+    wait_for_usb || return 1
+    "$VENV" /opt/valpark/scripts/modem_setup.py || true
+    ip link set usb0 up 2>/dev/null || true
+    dhclient -v usb0 >/dev/null 2>&1 || true
+
+    # Le WiFi garde sa route mais avec une métrique plus élevée : la 4G gagne.
+    wifi_gw=$(ip route 2>/dev/null | awk '$1 == "default" && $4 == "wlan0" {print $3; exit}')
+    if [ -n "$wifi_gw" ]; then
+        ip route del default via "$wifi_gw" dev wlan0 2>/dev/null || true
+        ip route add default via "$wifi_gw" dev wlan0 metric 200 2>/dev/null || true
+    fi
+}
+
+echo "[4g] initialisation"
+bring_up
+
+while true; do
+    if ! curl -s -o /dev/null --max-time 8 --interface usb0 https://example.com; then
+        echo "[4g] liaison perdue, repli WiFi puis nouvelle tentative"
+        ip route del default dev usb0 2>/dev/null || true
+        sleep 10
+        bring_up
+    fi
+    sleep 30
+done
