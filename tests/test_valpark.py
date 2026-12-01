@@ -84,6 +84,12 @@ class GnssTest(unittest.TestCase):
         self.assertEqual(sample.time_source, "gnss")
         self.assertIsNone(parse_cgpsinfo(",,,,"))
 
+    def test_parse_cgpsinfo_fractional_seconds(self):
+        line = "4622.79569,N,00721.46332,E,171126,080211.0,456.7,0.0,0.0"
+        sample = parse_cgpsinfo(line)
+        self.assertIsNotNone(sample)
+        self.assertTrue(sample.ts.startswith("2026-11-17T08:02:11"))
+
 
 class DisplayTest(unittest.TestCase):
     def test_mock_truncates_to_22_chars(self):

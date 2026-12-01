@@ -41,7 +41,12 @@ def parse_cgpsinfo(text: str) -> Sample | None:
         return None
     lat = _dmm_to_deg(parts[0], parts[1])
     lon = _dmm_to_deg(parts[2], parts[3])
-    stamp = datetime.strptime(parts[4] + parts[5], "%d%m%y%H%M%S").replace(tzinfo=timezone.utc)
+    # Certains firmwares ajoutent ".0" (ou des décimales) à l'heure : ne garder que les chiffres.
+    date = "".join(char for char in parts[4] if char.isdigit())
+    clock = "".join(char for char in parts[5] if char.isdigit())[:6]
+    if len(date) != 6 or len(clock) != 6:
+        return None
+    stamp = datetime.strptime(date + clock, "%d%m%y%H%M%S").replace(tzinfo=timezone.utc)
     speed_knots = float(parts[7]) if len(parts) > 7 and parts[7] else 0.0
     return Sample(
         ts=stamp.isoformat(timespec="seconds").replace("+00:00", "Z"),
