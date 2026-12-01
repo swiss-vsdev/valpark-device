@@ -19,6 +19,11 @@ bring_up() {
     ip link set usb0 up 2>/dev/null || true
     dhclient -v usb0 >/dev/null 2>&1 || true
 
+    for _ in $(seq 1 30); do
+        ip -4 -o addr show dev usb0 2>/dev/null | grep -q 'inet ' && break
+        sleep 1
+    done
+
     # Le DHCP du modem donne une IP mais pas toujours de route par défaut.
     usb_ip=$(ip -4 -o addr show dev usb0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)
     if [ -n "$usb_ip" ]; then
@@ -43,10 +48,13 @@ bring_up
 
 while true; do
     if ! curl -s -o /dev/null --max-time 8 --interface usb0 https://example.com; then
-        echo "[4g] liaison perdue, repli WiFi puis nouvelle tentative"
-        ip route del default dev usb0 2>/dev/null || true
-        sleep 10
-        bring_up
+        sleep 5
+        if ! curl -s -o /dev/null --max-time 8 --interface usb0 https://example.com; then
+            echo "[4g] liaison perdue, repli WiFi puis nouvelle tentative"
+            ip route del default dev usb0 2>/dev/null || true
+            sleep 10
+            bring_up
+        fi
     fi
     sleep 30
 done
