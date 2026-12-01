@@ -83,6 +83,7 @@ journalctl -u valpark -f                                   # logs
 sudo systemctl restart valpark
 ./update.sh                                                # git pull + pip + restart
 python3 -m unittest discover -s tests -v                   # tests (sur le Pi ou en local)
+sudo -u valpark PYTHONPATH=/opt/valpark .venv/bin/python probe.py  # GNSS / MPU / Internet
 python3 -m valpark.main                                    # exécution manuelle (mock)
 ```
 
